@@ -1,29 +1,71 @@
+#include <algorithm>
 #include <iostream>
 #include <vector>
 
-void shellSort(std::vector<int>& array) {
-    for (int gap = static_cast<int>(array.size()) / 2; gap > 0; gap /= 2) {
+enum class GapSequence {
+    Shell = 1,
+    Hibbard = 2,
+    Knuth = 3
+};
+
+std::vector<int> makeGaps(int size, GapSequence sequence) {
+    std::vector<int> gaps;
+
+    if (sequence == GapSequence::Shell) {
+        for (int gap = size / 2; gap > 0; gap /= 2) {
+            gaps.push_back(gap);
+        }
+    } else if (sequence == GapSequence::Hibbard) {
+        // 1, 3, 7, 15, ... , 2^k - 1
+        for (long long gap = 1; gap < size; gap = 2 * gap + 1) {
+            gaps.push_back(static_cast<int>(gap));
+        }
+        std::reverse(gaps.begin(), gaps.end());
+    } else {
+        // 1, 4, 13, 40, ... , (3^k - 1) / 2
+        for (long long gap = 1; gap < size; gap = 3 * gap + 1) {
+            gaps.push_back(static_cast<int>(gap));
+        }
+        std::reverse(gaps.begin(), gaps.end());
+    }
+
+    return gaps;
+}
+
+void shellSort(std::vector<int>& array, GapSequence sequence) {
+    const std::vector<int> gaps = makeGaps(static_cast<int>(array.size()), sequence);
+
+    for (int gap : gaps) {
         for (int i = gap; i < static_cast<int>(array.size()); ++i) {
-            int current = array[i];
+            const int current = array[i];
             int j = i;
 
             while (j >= gap && array[j - gap] > current) {
                 array[j] = array[j - gap];
                 j -= gap;
             }
-
             array[j] = current;
         }
     }
 }
 
+bool isSorted(const std::vector<int>& array) {
+    for (size_t i = 1; i < array.size(); ++i) {
+        if (array[i - 1] > array[i]) {
+            return false;
+        }
+    }
+    return true;
+}
+
 int main() {
     int n;
+    int choice;
     std::cout << "Number of elements: ";
     std::cin >> n;
 
     if (n < 0) {
-        std::cout << "Array size cannot equal to a negative number.\n";
+        std::cout << "Array size cannot be a negative number.\n";
         return 1;
     }
 
@@ -33,11 +75,24 @@ int main() {
         std::cin >> value;
     }
 
-    shellSort(array);
+    std::cout << "Choose sequence of intervals:\n"
+              << "1 - Shell (n / 2, n / 4, ...)\n"
+              << "2 - Hibbard (2^k - 1)\n"
+              << "3 - Knuth ((3^k - 1) / 2)\n"
+              << "Your choice: ";
+    std::cin >> choice;
+
+    if (choice < 1 || choice > 3) {
+        std::cout << "There is no such sequence.\n";
+        return 1;
+    }
+
+    shellSort(array, static_cast<GapSequence>(choice));
 
     std::cout << "Sorted array: ";
     for (int value : array) {
         std::cout << value << ' ';
     }
-    std::cout << '\n';
+    std::cout << "\nTesting if array is sorted: "
+              << (isSorted(array) ? "Array is sorted." : "ERROR") << '\n';
 }
