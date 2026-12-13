@@ -1,9 +1,10 @@
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <iomanip>
 #include <iostream>
-#include <random>
 #include <string>
 #include <vector>
 
@@ -69,6 +70,10 @@ struct TestDescription {
     int maximum;
 };
 
+const std::array<GapSequence, 3> SEQUENCES = {
+    GapSequence::Shell, GapSequence::Hibbard, GapSequence::Knuth
+};
+
 const std::array<TestDescription, 9> TESTS = {{
     {10000, -10, 10},
     {10000, -1000, 1000},
@@ -87,48 +92,100 @@ std::string testFileName(const TestDescription& test) {
            std::to_string(test.maximum) + ".txt";
 }
 
-bool generateTestFiles() {
-    std::error_code error;
-    fs::create_directories("test_data", error);
-    if (error) {
-        std::cout << "Cannot create test_data: " << error.message() << '\n';
+const char* sequenceName(GapSequence sequence) {
+    switch (sequence) {
+        case GapSequence::Shell: return "Shell";
+        case GapSequence::Hibbard: return "Hibbard";
+        case GapSequence::Knuth: return "Knuth";
+    }
+    return "Unknown";
+}
+
+bool readArray(const TestDescription& test, std::vector<int>& array) {
+    std::ifstream file(fs::path("test_data") / testFileName(test));
+    size_t size;
+    if (!(file >> size) || size != static_cast<size_t>(test.size)) {
         return false;
     }
 
-    std::mt19937 generator(std::random_device{}());
+    array.resize(size);
+    for (int& value : array) {
+        if (!(file >> value) || value < test.minimum || value > test.maximum) {
+            return false;
+        }
+    }
+    return true;
+}
+
+double averageSortTime(const std::vector<int>& source, GapSequence sequence) {
+    double totalMilliseconds = 0.0;
+
+    for (int run = 0; run < 3; ++run) {
+        std::vector<int> array = source;
+        const auto start = std::chrono::steady_clock::now();
+        shellSort(array, sequence);
+        const auto finish = std::chrono::steady_clock::now();
+
+        if (!isSorted(array)) {
+            return -1.0;
+        }
+        totalMilliseconds +=
+            std::chrono::duration<double, std::milli>(finish - start).count();
+    }
+
+    return totalMilliseconds / 3;
+}
+
+bool runBenchmark() {
+    std::ofstream report("benchmark_report.md");
+    if (!report) {
+        std::cout << "Cannot create benchmark_report.md\n";
+        return false;
+    }
+
+    report << "# Shell sort benchmark\n\n"
+           << "Each value is the average of three runs in milliseconds.\n\n"
+           << "| Size | Range | Sequence | Average time, ms |\n"
+           << "|---:|:---:|:---|---:|\n";
+    report << std::fixed << std::setprecision(3);
+    std::cout << std::fixed << std::setprecision(3);
 
     for (const TestDescription& test : TESTS) {
-        std::uniform_int_distribution<int> distribution(test.minimum, test.maximum);
-        std::vector<int> array(test.size);
-        for (int& value : array) {
-            value = distribution(generator);
+        std::vector<int> source;
+        if (!readArray(test, source)) {
+            std::cout << "Cannot read " << testFileName(test) << '\n';
+            return false;
         }
 
-        const fs::path fileName = fs::path("test_data") / testFileName(test);
-        std::ofstream file(fileName);
-        if (!file) {
-            std::cout << "Cannot write " << fileName << '\n';
-            return false;
+        for (GapSequence sequence : SEQUENCES) {
+            const double milliseconds = averageSortTime(source, sequence);
+            if (milliseconds < 0) {
+                std::cout << "Sorting error\n";
+                return false;
+            }
+            std::cout << testFileName(test) << "; " << sequenceName(sequence)
+                      << "; " << milliseconds << " ms\n";
+            report << "| " << test.size << " | [" << test.minimum << "; "
+                   << test.maximum << "] | " << sequenceName(sequence)
+                   << " | " << milliseconds << " |\n";
         }
-        file << array.size() << '\n';
-        for (int value : array) {
-            file << value << ' ';
-        }
-        if (!file) {
-            std::cout << "Cannot write " << fileName << '\n';
-            return false;
-        }
-        std::cout << "Created " << fileName << '\n';
     }
+
+    report.close();
+    if (!report) {
+        std::cout << "Cannot write benchmark_report.md\n";
+        return false;
+    }
+    std::cout << "Report saved to benchmark_report.md\n";
     return true;
 }
 
 int main(int argc, char* argv[]) {
     if (argc > 1) {
-        if (argc == 2 && std::string(argv[1]) == "--generate") {
-            return generateTestFiles() ? 0 : 1;
+        if (argc == 2 && std::string(argv[1]) == "--benchmark") {
+            return runBenchmark() ? 0 : 1;
         }
-        std::cout << "Usage: program [--generate]\n";
+        std::cout << "Usage: program [--benchmark]\n";
         return 1;
     }
 
